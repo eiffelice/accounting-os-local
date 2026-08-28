@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-bootstrap:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Test local environment bootstrap
+        run: npm run test:local-env
+
+      - name: Test local configuration invariants
+        run: npm run test:local-config
+
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      ACCOUNTING_DB_PASSWORD: ci-local-only-password
+      DATABASE_URL: postgresql://accounting:ci-local-only-password@127.0.0.1:5432/accounting_os
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Validate local configuration
+        run: npm run test:local-config
+
+      - name: Validate local bank logos
+        run: npm run test:bank-logos
+
+      - name: Render Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Start PostgreSQL
+        run: docker compose up -d db
+
+      - name: Wait for PostgreSQL health
+        shell: bash
+        run: |
+          for attempt in $(seq 1 30); do
+            status=$(docker inspect accounting-os-db --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}')
+            echo "PostgreSQL health attempt ${attempt}: ${status}"
+            if [ "${status}" = "healthy" ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs db
+          exit 1
+
+      - name: Run database tests
+        run: npm run test:db
+
+      - name: Run type checks
+        run: npm run typecheck
+
+      - name: Build application
+        run: npm run build
+
+      - name: Verify build leaves repository clean
+        shell: bash
+        run: |
+          git diff --exit-code
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            git status --short --untracked-files=all
+            exit 1
+          fi
+
+      - name: Show PostgreSQL logs on failure
+        if: failure()
+        run: docker compose logs db
+
+      - name: Stop test services
+        if: always()
+        run: docker compose down
