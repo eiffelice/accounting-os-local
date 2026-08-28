@@ -1,6 +1,7 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   transpilePackages: ['@accounting-os/db'],
   async headers() {
     return [

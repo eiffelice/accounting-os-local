@@ -93,8 +93,17 @@ http://localhost:3000
 .\start-local.ps1
 ```
 
-The first startup creates a random database password in `.env` and prints a one-time
-initial admin password. Use it once, then change it before entering real data.
+The first startup creates a random database password in the ignored `.env`, loads
+that environment for Docker and Node, waits for PostgreSQL to become healthy,
+applies migrations, and prints a one-time initial admin password. Use the admin
+password once, then change it before entering real data. Local `.env` parsing is
+fail-closed: only keys documented in `.env.example` are accepted, and malformed or
+duplicate entries stop startup without printing their values.
+
+PostgreSQL 18 stores its versioned data below `/var/lib/postgresql`. The Compose
+file mounts the named volume at that parent path. Do not change the mount back to
+`/var/lib/postgresql/data`, delete the volume, or reuse a data directory across
+PostgreSQL major versions without inspecting and backing up the existing data first.
 
 ## Upgrade an existing local database
 
@@ -114,6 +123,8 @@ already-applied migrations. It applies:
 005_v0_3_wht_contract_threshold.sql
 006_v0_3_wht_engine.sql
 007_v0_3_1_security_accounting_hardening.sql
+008_v0_3_1_review_fixes.sql
+009_bank_directory_and_logos.sql
         ↓
 qa_v0_3_tax.sql
 ```
@@ -218,6 +229,9 @@ Only `.env.example` is committed.
 Run locally:
 
 ```powershell
+npm run test:local-env
+npm run test:local-config
+npm run test:bank-logos
 .\migrate-local.ps1
 npm run typecheck
 npm run build
